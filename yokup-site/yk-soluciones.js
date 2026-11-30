@@ -10,7 +10,8 @@ const NOMBRES = {
   puerta: "Puerta",
   "mbp16-pantalla": "MBP16 · pantalla integrada"
 };
-const FOTO = /^https:\/\/api\.yokup\.com\/media\/fleet\/[a-f0-9]{8,64}\.(?:jpe?g|png|webp)$/i;
+// Media privada (30-11-2026): las capturas nuevas llegan firmadas (?yk_exp=…&yk_firma=…) desde la API.
+const FOTO = /^https:\/\/api\.yokup\.com\/media\/fleet\/[a-f0-9]{8,64}\.(?:jpe?g|png|webp)(?:\?yk_exp=\d+&yk_firma=[A-Za-z0-9_-]{16,64})?$/i;
 const TICKET = /^https:\/\/www\.admira\.app\/ticket\?id=INC-[A-Z0-9]{4,16}$/;
 
 const grid = document.getElementById("solGrid");
