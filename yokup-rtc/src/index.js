@@ -23,6 +23,7 @@ import { assignedWorkBlockers, legacyAcademyAvailability, pauseLegacyAcademy, pa
 import { principalTargetKey, resolveAgentPrincipalProject } from './agent-principal-project.js';
 import puppeteer from "@cloudflare/puppeteer";
 import { handleAuthRequest, sessionTokenFromRequest, withCredentialCors, authOrigin } from "./auth-flow.js";
+import { accesoMedia, firmarUrlsEnRespuesta } from "./media-privada.js";
 import { handleSupervisorItil } from "./supervisor-itil.js";
 import { handleSupervisorDevices } from "./supervisor-devices.js";
 import { machineRefKey, machineRefSqlKey, memberRefMatches, resolveDecisionIdentity, resolveDecisionProject, selectDecisionProjectAssignment, projectSlug as decisionProjectSlug } from "./decision-project.js";
@@ -10168,12 +10169,15 @@ var worker_app = {
       const key = decodeURIComponent(url.pathname.slice("/media/".length));
       const obj = await env.MEDIA.get(key);
       if (!obj) return json({ error: "not found" }, 404);
+      // Media privada (fase 1, interruptor MEDIA_PRIVADA apagado por defecto): lo antiguo sigue público.
+      const acceso = await accesoMedia(env, req, key, obj, { requireAuth });
+      if (!acceso.ok) { try { obj.body && obj.body.cancel && obj.body.cancel(); } catch (e) {} return json({ error: "unauthorized" }, 401); }
       const h = new Headers(CORS);
       // FLT-1007 c: se sirve el content-type REAL guardado. Los objetos viejos de fleet/
       // se subieron sin metadata y hoy son TODO imágenes (las pruebas), así que su caída
       // es image/png —no octet-stream— para que las capturas existentes sigan pintándose.
       h.set("content-type", obj.httpMetadata?.contentType || "image/png");
-      h.set("cache-control", "public, max-age=31536000, immutable");
+      h.set("cache-control", acceso.privado ? "private, max-age=3600" : "public, max-age=31536000, immutable");
       return new Response(obj.body, { headers: h });
     }
     // POST /media → PROTEGIDO (sesión del perímetro): sube una imagen a R2 y
@@ -14746,7 +14750,7 @@ T\xC9CNICO: ${q}`, 160);
 };
 var index_default = {
   async fetch(req, env, ctx) {
-    return withCredentialCors(await worker_app.fetch(req, env, ctx), req);
+    return withCredentialCors(await firmarUrlsEnRespuesta(env, await worker_app.fetch(req, env, ctx)), req);
   },
   scheduled(event, env, ctx) {
     return worker_app.scheduled(event, env, ctx);
