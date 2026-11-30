@@ -14750,7 +14750,7 @@ T\xC9CNICO: ${q}`, 160);
 };
 var index_default = {
   async fetch(req, env, ctx) {
-    return withCredentialCors(await firmarUrlsEnRespuesta(env, await worker_app.fetch(req, env, ctx)), req);
+    return withCredentialCors(await firmarUrlsEnRespuesta(env, await worker_app.fetch(req, env, ctx), Date.now(), req), req);
   },
   scheduled(event, env, ctx) {
     return worker_app.scheduled(event, env, ctx);

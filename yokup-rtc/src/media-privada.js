@@ -17,8 +17,15 @@ const enc = new TextEncoder();
 export const PARAM_EXP = "yk_exp";
 export const PARAM_FIRMA = "yk_firma";
 const KEY_RE = /^fleet\/[A-Za-z0-9._-]+$/;
-// URL de media en un JSON: host propio + /media/fleet/<clave>, sin parámetros ya puestos.
-const URL_RE = /https:\/\/(api\.yokup\.com|yokup-rtc\.[a-z0-9-]+\.workers\.dev)\/media\/(fleet\/[A-Za-z0-9._-]+)(?![A-Za-z0-9._?\/-])/g;
+// URL de media en un JSON: host propio + /media/fleet/<clave>, sin parámetros o solo con una firma
+// nuestra previa (yk_exp/yk_firma) que se RENUEVA (revisión de Morfeo #7988: una URL firmada que se
+// guardó caducaría y no se volvería a firmar). Con otros parámetros, no se toca.
+const URL_RE = /https:\/\/(api\.yokup\.com|yokup-rtc\.[a-z0-9-]+\.workers\.dev)\/media\/(fleet\/[A-Za-z0-9._-]+)(?:\?yk_exp=\d+&yk_firma=[A-Za-z0-9_-]+)?(?![A-Za-z0-9._?&\/-])/g;
+/** Respuestas que NO se firman: la de subida (POST /fleet/media) devuelve la URL canónica, que es
+ *  la que el cliente guarda como evidencia; se firma al salir cada vez que se lee. */
+export function sinFirmaEnSalida(req) {
+  try { return req.method === "POST" && new URL(req.url).pathname === "/fleet/media"; } catch (_) { return false; }
+}
 
 export function corteMs(env) {
   const raw = String((env && env.MEDIA_PRIVADA_DESDE) || "").trim();
@@ -110,8 +117,9 @@ export async function accesoMedia(env, req, key, obj, { requireAuth, ahora = Dat
 }
 
 /** Firma las URLs /media/fleet/* de una respuesta JSON del worker. Apagado o no-JSON: la misma respuesta. */
-export async function firmarUrlsEnRespuesta(env, res, ahora = Date.now()) {
+export async function firmarUrlsEnRespuesta(env, res, ahora = Date.now(), req = null) {
   if (!mediaPrivadaActiva(env) || !res || res.status === 101 || res.webSocket) return res;
+  if (req && sinFirmaEnSalida(req)) return res;
   const ct = String(res.headers.get("content-type") || "");
   if (!/application\/json/i.test(ct)) return res;
   const texto = await res.text();

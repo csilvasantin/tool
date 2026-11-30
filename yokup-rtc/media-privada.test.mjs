@@ -71,7 +71,7 @@ test("respuestas: encendido firma las URLs de media en el JSON y deja lo demás"
   assert.equal(m.proof_image, m.live_shot);
   assert.equal(m.otra, cuerpo.missions[0].otra);
   assert.match(m.nota, /^ver https:\/\/api\.yokup\.com\/media\/fleet\/e0b832ada96e55c6\.png\?yk_exp=\d+&yk_firma=\S+ ok$/);
-  // Ya firmada no se vuelve a firmar.
+  // Releer en la misma hora da la misma URL (sin doble firma).
   const r2 = await firmarUrlsEnRespuesta(ON, new Response(JSON.stringify(d), { headers: { "content-type": "application/json" } }), AHORA);
   assert.equal((await r2.json()).missions[0].proof_image, m.proof_image);
 });
@@ -85,5 +85,25 @@ test("index.js: el GET /media pasa por accesoMedia y la salida por firmarUrlsEnR
   const src = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
   assert.match(src, /const acceso = await accesoMedia\(env, req, key, obj, \{ requireAuth \}\);/);
   assert.match(src, /acceso\.privado \? "private, max-age=3600" : "public, max-age=31536000, immutable"/);
-  assert.match(src, /withCredentialCors\(await firmarUrlsEnRespuesta\(env, await worker_app\.fetch\(req, env, ctx\)\), req\)/);
+  assert.match(src, /withCredentialCors\(await firmarUrlsEnRespuesta\(env, await worker_app\.fetch\(req, env, ctx\), Date\.now\(\), req\), req\)/);
+});
+
+test("revisión Morfeo #7988: una URL firmada que se guardó y caducó se renueva al salir", async () => {
+  const vieja = await firmarUrl(ON, URL_M, AHORA);
+  const luego = AHORA + 40 * 86400000;
+  const r = await firmarUrlsEnRespuesta(ON, new Response(JSON.stringify({ proof_image: vieja, otra: URL_M + "?w=200" }), { headers: { "content-type": "application/json" } }), luego);
+  const d = await r.json();
+  assert.notEqual(d.proof_image, vieja);
+  assert.equal((d.proof_image.match(/yk_exp=/g) || []).length, 1, "una sola firma");
+  assert.equal(await firmaValida(ON, KEY, new URL(d.proof_image).searchParams, luego), true);
+  assert.equal(d.otra, URL_M + "?w=200", "con otros parámetros no se toca");
+});
+
+test("revisión Morfeo #7988: la respuesta de subida (POST /fleet/media) sale sin firmar", async () => {
+  const res = new Response(JSON.stringify({ ok: true, url: URL_M }), { headers: { "content-type": "application/json" } });
+  const subida = new Request("https://api.yokup.com/fleet/media", { method: "POST" });
+  assert.equal(await firmarUrlsEnRespuesta(ON, res, AHORA, subida), res);
+  const lectura = new Request("https://api.yokup.com/fleet/missions");
+  const r2 = await firmarUrlsEnRespuesta(ON, new Response(JSON.stringify({ url: URL_M }), { headers: { "content-type": "application/json" } }), AHORA, lectura);
+  assert.match((await r2.json()).url, /yk_firma=/);
 });
